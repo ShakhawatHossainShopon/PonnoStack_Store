@@ -1,54 +1,47 @@
 <?php
+declare(strict_types=1);
+
 /**
- * Starts a background scan job in ponnostack_store_agent and reports live status.
+ * Triggers & monitors live supplier scans via Core-VPS ponnostack_store_agent HTTP API.
+ * Zero hardcoded local PC paths — uses AGENT_BASE_URL from config/agent.php.
  */
+
 header('Content-Type: application/json; charset=utf-8');
-require_once __DIR__ . '/../config/db.php';
+require_once dirname(__DIR__) . '/config/db.php';
+require_once dirname(__DIR__) . '/config/agent.php';
 
-$agentDir = 'C:\\Workspace\\ponnostack_store_agent';
-$pythonBin = $agentDir . '\\venv\\Scripts\\python.exe';
-$jobScript = $agentDir . '\\run_scan_job.py';
-$statusFile = $agentDir . '\\data\\scan_status.json';
+$pdo = LocalDb::connect();
+$action = (string)($_REQUEST['action'] ?? 'status');
 
-function readScanStatus(string $path): array {
-    if (!file_exists($path)) {
-        return ['running' => false, 'ok' => null, 'scope' => null, 'error' => ''];
+if ($action === 'stop') {
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['ok' => false, 'error' => 'POST required']);
+        exit;
     }
-    $raw = @file_get_contents($path);
-    $parsed = json_decode($raw ?: '{}', true);
-    if (!is_array($parsed)) {
-        return ['running' => false, 'ok' => null, 'scope' => null, 'error' => ''];
+    $res = psHttpJson('POST', AGENT_BASE_URL . '/scan/stop', [], 10);
+    if (!$res['ok'] || !is_array($res['data'])) {
+        http_response_code(502);
+        echo json_encode(['ok' => false, 'error' => 'Store Agent unreachable: ' . ($res['error'] ?: 'Unknown')]);
+        exit;
     }
-    // Safety guard: if running flag is stale (> 15 mins old), treat as stopped
-    if (!empty($parsed['running']) && !empty($parsed['started_at'])) {
-        $started = strtotime($parsed['started_at']);
-        if ($started !== false && (time() - $started) > 900) {
-            $parsed['running'] = false;
-            $parsed['ok'] = false;
-            $parsed['error'] = 'Previous scan timed out.';
-        }
-    }
-    return $parsed;
+    echo json_encode($res['data'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
 }
 
-$action = $_REQUEST['action'] ?? 'status';
-
 if ($action === 'start') {
-    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
         http_response_code(405);
         echo json_encode(['ok' => false, 'error' => 'POST required']);
         exit;
     }
 
-    $current = readScanStatus($statusFile);
-    if (!empty($current['running'])) {
-        echo json_encode(['ok' => true, 'already_running' => true, 'status' => $current]);
-        exit;
-    }
-
     $raw = file_get_contents('php://input');
-    $payload = json_decode($raw ?: '{}', true) ?: [];
-    $supplier = trim($payload['supplier'] ?? $_POST['supplier'] ?? 'all');
+    $payload = json_decode($raw ?: '{}', true);
+    if (!is_array($payload)) {
+        $payload = [];
+    }
+    $supplier = trim((string)($payload['supplier'] ?? $_POST['supplier'] ?? 'all'));
     $allowed = ['all', 'dropshipping_bd', 'shopbase_bd', 'dropify_bd'];
     if (!in_array($supplier, $allowed, true)) {
         http_response_code(400);
@@ -56,49 +49,42 @@ if ($action === 'start') {
         exit;
     }
 
-    if (!file_exists($pythonBin) || !file_exists($jobScript)) {
-        http_response_code(500);
-        echo json_encode(['ok' => false, 'error' => 'Agent python or run_scan_job.py not found']);
+    $res = psHttpJson('POST', AGENT_BASE_URL . '/scan/start', ['supplier' => $supplier], 10);
+    if (!$res['ok'] || !is_array($res['data'])) {
+        http_response_code(502);
+        echo json_encode([
+            'ok' => false,
+            'error' => 'Store Agent unreachable (' . AGENT_BASE_URL . '): ' . ($res['error'] ?: 'Check Core-VPS service'),
+        ]);
         exit;
     }
 
-    // Write initial running marker immediately so UI sees running=true right away
-    @file_put_contents(
-        $statusFile,
-        json_encode([
-            'running' => true,
-            'scope' => $supplier,
-            'started_at' => gmdate('c'),
-            'finished_at' => null,
-            'ok' => null,
-            'error' => '',
-        ], JSON_PRETTY_PRINT)
-    );
-
-    // Launch non-blocking background process on Windows
-    $cmd = sprintf(
-        'start "" /B /D "%s" "%s" "%s" %s > nul 2>&1',
-        $agentDir,
-        $pythonBin,
-        $jobScript,
-        escapeshellarg($supplier)
-    );
-    pclose(popen($cmd, 'r'));
-
-    echo json_encode([
-        'ok' => true,
-        'started' => true,
-        'scope' => $supplier,
-    ]);
+    echo json_encode($res['data'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
 
-// Default: GET action=status
-$status = readScanStatus($statusFile);
+$agentRes = psHttpJson('GET', AGENT_BASE_URL . '/scan/status', null, 5);
 $latestRun = $pdo->query('SELECT * FROM scan_runs ORDER BY id DESC LIMIT 1')->fetch() ?: null;
+
+if (!$agentRes['ok'] || !is_array($agentRes['data'])) {
+    echo json_encode([
+        'ok' => true,
+        'agent_online' => false,
+        'status' => [
+            'running' => false,
+            'ok' => false,
+            'scope' => null,
+            'error' => 'Store Agent offline (' . AGENT_BASE_URL . ')',
+        ],
+        'latest_run' => $latestRun,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
 
 echo json_encode([
     'ok' => true,
-    'status' => $status,
+    'agent_online' => true,
+    'status' => $agentRes['data']['status'] ?? ['running' => false, 'ok' => null, 'error' => ''],
     'latest_run' => $latestRun,
-]);
+    'agent_latest_run' => $agentRes['data']['latest_run'] ?? null,
+], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

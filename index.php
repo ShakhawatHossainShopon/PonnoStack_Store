@@ -1,356 +1,383 @@
 <?php
-require_once __DIR__ . '/config/db.php';
 
-$categorySlug = trim($_GET['category'] ?? '');
-$search = trim($_GET['q'] ?? '');
-$sort = trim($_GET['sort'] ?? 'featured');
-$page = max(1, (int)($_GET['page'] ?? 1));
-$perPage = 24;
-$offset = ($page - 1) * $perPage;
+/**
+ * Client Storefront - Official Homepage
+ * 
+ * Features:
+ * - Status Gatekeeper (Active vs Expired / Suspended / Setup Pending)
+ * - Dynamic Theme & Color Palette Alignment (20 Distinct Designs)
+ * - Hero Carousel Banner Slider
+ * - Trust Features Bar (Cash on Delivery, Fast Shipping, Original Quality)
+ * - Category Quick Filters
+ * - Flash Deals & Special Discounts Showcase
+ * - Universal 20-Template Product Grid (renderUniversalProductCard)
+ * - Global Cart Drawer & Live Tracking Modals
+ */
 
-// Storefront rule: ONLY in-stock AND retail_price > 0 (never show ৳0 products)
-$where = 'WHERE in_stock = 1 AND wholesale_price > 0 AND retail_price > 0';
-$params = [];
+declare(strict_types=1);
 
-if ($categorySlug !== '') {
-    $where .= ' AND category_slug = ?';
-    $params[] = $categorySlug;
-}
-if ($search !== '') {
-    $where .= ' AND (name LIKE ? OR description LIKE ? OR category LIKE ?)';
-    $like = '%' . $search . '%';
-    array_push($params, $like, $like, $like);
-}
+require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/sample_data.php';
+require_once __DIR__ . '/views/template_cards.php';
 
-$orderBy = match ($sort) {
-    'price_asc' => 'ORDER BY retail_price ASC, name ASC',
-    'price_desc' => 'ORDER BY retail_price DESC, name ASC',
-    default => 'ORDER BY supplier_count DESC, rating DESC, name ASC',
-};
+// Fetch active products from API
+$productsRes = ApiClient::get('products', ['status' => 'active']);
+$allProducts = (!empty($productsRes['success']) && is_array($productsRes['data']))
+    ? $productsRes['data']
+    : [];
 
-$countStmt = $pdo->prepare("SELECT COUNT(*) FROM products {$where}");
-$countStmt->execute($params);
-$totalProducts = (int)$countStmt->fetchColumn();
-$totalPages = max(1, (int)ceil($totalProducts / $perPage));
-if ($page > $totalPages) {
-    $page = $totalPages;
-    $offset = ($page - 1) * $perPage;
-}
+// Filter flash deals products
+$discountedProducts = array_values(array_filter($allProducts, fn($p) => !empty($p['has_discount'])));
 
-$sql = "SELECT * FROM products {$where} {$orderBy} LIMIT {$perPage} OFFSET {$offset}";
-$stmt = $pdo->prepare($sql);
-$stmt->execute($params);
-$products = $stmt->fetchAll();
+$displayProducts = $allProducts;
+$pageTitle = htmlspecialchars($storeName) . ' | অফিসিয়াল অনলাইন শপ';
+$seoTitle = $storeName . ' | সেরা অনলাইন কেনাকাটা ও অফার';
+$seoDescription = 'স্বাগতম ' . $storeName . '-এর অফিসিয়াল অনলাইন শপে। সেরা মূল্যে আকর্ষণীয় পণ্য অর্ডার করুন। বিকাশ ও ক্যাশ অন ডেলিভারি সুবিধা।';
 
-// Categories with visible priced in-stock products
-$categories = $pdo->query(
-    'SELECT category_slug AS slug, category AS name, COUNT(*) AS cnt
-     FROM products
-     WHERE in_stock = 1 AND wholesale_price > 0 AND retail_price > 0
-     GROUP BY category_slug, category
-     ORDER BY cnt DESC, name ASC'
-)->fetchAll();
-
-$totalStorefrontAll = (int)$pdo->query(
-    'SELECT COUNT(*) FROM products WHERE in_stock = 1 AND wholesale_price > 0 AND retail_price > 0'
-)->fetchColumn();
-
-function buildQuery(array $overrides = []): string {
-    $base = [
-        'category' => $_GET['category'] ?? '',
-        'q' => $_GET['q'] ?? '',
-        'sort' => $_GET['sort'] ?? 'featured',
-        'page' => $_GET['page'] ?? 1,
-    ];
-    $merged = array_merge($base, $overrides);
-    $clean = array_filter($merged, fn($v) => $v !== '' && $v !== null && !($v === 'featured'));
-    return '?' . http_build_query($clean);
-}
+require_once __DIR__ . '/views/header.php';
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PonnoStack Store — Shop Online in Bangladesh</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-</head>
-<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
 
-    <!-- Navbar -->
-    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
-        <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-            <a href="index.php" class="flex items-center gap-2">
-                <span class="w-8 h-8 rounded-lg bg-indigo-600 text-white font-bold flex items-center justify-center text-sm">PS</span>
-                <div>
-                    <div class="font-bold text-slate-900 leading-none">PonnoStack Store</div>
-                    <div class="text-[11px] text-slate-500">ponnostack.shop · Cash on Delivery</div>
+<main class="max-w-6xl mx-auto px-4 py-6 sm:py-8 space-y-10 flex-1">
+
+    <!-- 1. HOT DEALS / FLASH SALE / DISCOUNT SHOWCASE (FIRST SECTION - TOPMOST) -->
+    <?php if (!empty($discountedProducts)): ?>
+    <?php 
+        $earliestEnd = null;
+        foreach ($discountedProducts as $dp) {
+            if (!empty($dp['discount_ends_at'])) {
+                if (!$earliestEnd || $dp['discount_ends_at'] < $earliestEnd) {
+                    $earliestEnd = $dp['discount_ends_at'];
+                }
+            }
+        }
+    ?>
+    <section class="p-5 sm:p-6 rounded-3xl bg-gradient-to-r from-brand-600 via-brand-700 to-brand-800 text-white shadow-lg space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-white text-[11px] font-black uppercase tracking-wider">
+                        <i data-lucide="flame" class="w-3.5 h-3.5 text-amber-300 animate-pulse"></i>
+                        <span>ধামাকা অফার (Hot Deals)</span>
+                    </div>
+                    <?php if ($earliestEnd): ?>
+                    <div class="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-black/30 backdrop-blur-md text-amber-300 text-[11px] font-bold border border-white/20">
+                        <i data-lucide="timer" class="w-3.5 h-3.5 text-amber-300"></i>
+                        <span>অফার বাকি:</span>
+                        <span class="font-mono font-black text-white home-discount-countdown" data-ends="<?= htmlspecialchars($earliestEnd) ?>">--:--:--</span>
+                    </div>
+                    <?php endif; ?>
                 </div>
+                <h2 class="text-xl sm:text-2xl font-black">সীমিত সময়ের বিশেষ মূল্যছাড়!</h2>
+            </div>
+            <a href="discount" class="self-start sm:self-auto px-4 py-2 rounded-xl bg-white text-brand-700 hover:bg-brand-50 font-extrabold text-xs transition shadow-md flex items-center space-x-1.5">
+                <span>সব অফার দেখুন</span>
+                <i data-lucide="arrow-right" class="w-4 h-4"></i>
             </a>
-
-            <form method="GET" class="flex-1 max-w-md flex gap-2">
-                <?php if ($categorySlug !== ''): ?>
-                    <input type="hidden" name="category" value="<?= htmlspecialchars($categorySlug) ?>">
-                <?php endif; ?>
-                <input type="text" name="q" value="<?= htmlspecialchars($search) ?>" placeholder="Search T-shirts, earbuds, bags, watches..."
-                       class="w-full border border-slate-300 rounded-lg px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30">
-                <button class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium cursor-pointer">Search</button>
-            </form>
-
-            <div class="flex items-center gap-2.5">
-                <a href="checkout.php" class="relative inline-flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 rounded-lg text-xs font-semibold">
-                    <span>Cart / Checkout</span>
-                    <span id="cart-badge" class="px-1.5 py-0.5 rounded-full bg-indigo-500 text-white text-[11px] font-bold">0</span>
-                </a>
-                <a href="admin.php" class="border border-slate-300 hover:bg-slate-100 text-slate-700 px-3.5 py-2 rounded-lg text-xs font-semibold">
-                    Admin Panel
-                </a>
-            </div>
         </div>
-    </header>
 
-    <main class="max-w-7xl w-full mx-auto px-4 py-6 flex-1 space-y-5">
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+            <?php foreach (array_slice($discountedProducts, 0, 4) as $prod): ?>
+                <?= renderUniversalProductCard($prod, $tplNum, $storeCurrency) ?>
+            <?php endforeach; ?>
+        </div>
+    </section>
+    <?php endif; ?>
 
-        <!-- Category Pills -->
-        <section class="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-sm">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="text-xs font-bold uppercase tracking-wide text-slate-500">Shop by Category</div>
-                <div class="flex items-center gap-2 text-xs text-slate-500">
-                    <span>Showing <strong class="text-slate-900"><?= number_format($totalProducts) ?></strong> in-stock products</span>
-                    <select onchange="window.location.href=this.value" class="border border-slate-300 rounded-lg px-2.5 py-1 text-xs text-slate-700 bg-white">
-                        <option value="<?= htmlspecialchars(buildQuery(['sort' => 'featured', 'page' => 1])) ?>" <?= $sort === 'featured' ? 'selected' : '' ?>>Sort: Featured</option>
-                        <option value="<?= htmlspecialchars(buildQuery(['sort' => 'price_asc', 'page' => 1])) ?>" <?= $sort === 'price_asc' ? 'selected' : '' ?>>Price: Low to High</option>
-                        <option value="<?= htmlspecialchars(buildQuery(['sort' => 'price_desc', 'page' => 1])) ?>" <?= $sort === 'price_desc' ? 'selected' : '' ?>>Price: High to Low</option>
-                    </select>
-                </div>
+    <!-- 2. HERO CAROUSEL BANNER SECTION (SECOND SECTION - ONLY IF BANNERS EXIST) -->
+    <?php if (!empty($storeBanners)): ?>
+    <section class="relative overflow-hidden rounded-3xl shadow-lg group bg-slate-900 aspect-[21/9] sm:aspect-[21/8] max-h-[460px]">
+        <div id="heroCarouselTrack" class="flex transition-transform duration-500 ease-out h-full w-full">
+            <?php foreach ($storeBanners as $idx => $bannerUrl): ?>
+            <div class="min-w-full h-full relative shrink-0">
+                <img src="<?= htmlspecialchars($bannerUrl) ?>" 
+                     alt="<?= htmlspecialchars($storeName) ?> Banner <?= $idx + 1 ?>" 
+                     class="w-full h-full object-cover">
+                <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent"></div>
             </div>
+            <?php endforeach; ?>
+        </div>
 
-            <div class="flex flex-wrap gap-1.5">
-                <a href="index.php" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition <?= $categorySlug === '' ? 'bg-indigo-600 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700' ?>">
-                    All (<?= number_format($totalStorefrontAll) ?>)
-                </a>
-                <?php foreach ($categories as $cat): ?>
-                    <a href="<?= htmlspecialchars(buildQuery(['category' => $cat['slug'], 'page' => 1])) ?>"
-                       class="px-3 py-1.5 rounded-lg text-xs font-semibold transition <?= $categorySlug === $cat['slug'] ? 'bg-indigo-600 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700' ?>">
-                        <?= htmlspecialchars($cat['name']) ?> (<?= (int)$cat['cnt'] ?>)
-                    </a>
-                <?php endforeach; ?>
-            </div>
-        </section>
+        <?php if (count($storeBanners) > 1): ?>
+        <!-- Slider Navigation Controls -->
+        <button type="button" onclick="prevHeroBanner()" 
+                class="absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white/80 hover:bg-white text-slate-800 shadow-md backdrop-blur-sm flex items-center justify-center transition opacity-0 group-hover:opacity-100 cursor-pointer">
+            <i data-lucide="chevron-left" class="w-5 h-5 sm:w-6 sm:h-6"></i>
+        </button>
+        <button type="button" onclick="nextHeroBanner()" 
+                class="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white/80 hover:bg-white text-slate-800 shadow-md backdrop-blur-sm flex items-center justify-center transition opacity-0 group-hover:opacity-100 cursor-pointer">
+            <i data-lucide="chevron-right" class="w-5 h-5 sm:w-6 sm:h-6"></i>
+        </button>
 
-        <!-- Product Grid -->
-        <?php if (!$products): ?>
-            <div class="bg-white border border-slate-200 rounded-xl p-12 text-center text-sm text-slate-500">
-                No products matched your search. <a href="index.php" class="text-indigo-600 font-semibold hover:underline">Reset filters</a>
-            </div>
-        <?php else: ?>
-            <section class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                <?php foreach ($products as $p):
-                    $images = json_decode($p['images_json'] ?? '[]', true) ?: [];
-                    $variants = json_decode($p['variants_json'] ?? '[]', true) ?: [];
-                    $thumb = $images[0] ?? '';
-                    $modalPayload = htmlspecialchars(json_encode([
-                        'unified_id' => $p['unified_id'],
-                        'name' => $p['name'],
-                        'category' => $p['category'],
-                        'description' => $p['description'] ?? '',
-                        'retail_price' => (float)$p['retail_price'],
-                        'images' => $images,
-                        'variants' => $variants,
-                    ], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
-                ?>
-                <article class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm hover:shadow-md transition flex flex-col justify-between">
-                    <div>
-                        <div class="relative bg-slate-100 h-52 overflow-hidden cursor-pointer" onclick='openProductModal(<?= $modalPayload ?>)'>
-                            <?php if ($thumb): ?>
-                                <img src="<?= htmlspecialchars($thumb) ?>" alt="<?= htmlspecialchars($p['name']) ?>" loading="lazy"
-                                     class="w-full h-full object-cover hover:scale-105 transition duration-300"
-                                     onerror="this.parentElement.innerHTML='<div class=\'w-full h-full flex items-center justify-center text-xs text-slate-400\'>No Image</div>'">
-                            <?php else: ?>
-                                <div class="w-full h-full flex items-center justify-center text-xs text-slate-400">No Image</div>
-                            <?php endif; ?>
-                            <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-white/90 text-slate-800 text-[11px] font-semibold shadow-sm">
-                                <?= htmlspecialchars($p['category']) ?>
-                            </span>
-                            <?php if (count($variants) > 1): ?>
-                                <span class="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-slate-900/80 text-white text-[11px] font-medium">
-                                    <?= count($variants) ?> options
-                                </span>
-                            <?php endif; ?>
-                        </div>
-
-                        <div class="p-3.5 space-y-1.5">
-                            <h2 class="text-sm font-semibold text-slate-900 line-clamp-2 min-h-[2.5rem] cursor-pointer hover:text-indigo-600"
-                                onclick='openProductModal(<?= $modalPayload ?>)'>
-                                <?= htmlspecialchars($p['name']) ?>
-                            </h2>
-                            <div class="flex items-baseline justify-between pt-1">
-                                <span class="text-lg font-bold text-indigo-700">৳<?= number_format((float)$p['retail_price'], 0) ?></span>
-                                <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">In Stock</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="p-3 pt-0 grid grid-cols-2 gap-2">
-                        <button onclick='addToCart(<?= $modalPayload ?>, "", false)'
-                                class="border border-indigo-600 text-indigo-700 hover:bg-indigo-50 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition">
-                            Add to Cart
-                        </button>
-                        <button onclick='addToCart(<?= $modalPayload ?>, "", true)'
-                                class="bg-indigo-600 hover:bg-indigo-700 text-white py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition">
-                            Buy Now
-                        </button>
-                    </div>
-                </article>
-                <?php endforeach; ?>
-            </section>
-
-            <!-- Pagination -->
-            <?php if ($totalPages > 1): ?>
-                <nav class="flex items-center justify-center gap-2 pt-4">
-                    <?php if ($page > 1): ?>
-                        <a href="<?= htmlspecialchars(buildQuery(['page' => $page - 1])) ?>" class="px-3.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold hover:bg-slate-100">&larr; Previous</a>
-                    <?php endif; ?>
-                    <span class="px-3 py-1.5 text-xs font-medium text-slate-600">Page <?= $page ?> of <?= $totalPages ?></span>
-                    <?php if ($page < $totalPages): ?>
-                        <a href="<?= htmlspecialchars(buildQuery(['page' => $page + 1])) ?>" class="px-3.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold hover:bg-slate-100">Next &rarr;</a>
-                    <?php endif; ?>
-                </nav>
-            <?php endif; ?>
+        <!-- Carousel Indicator Dots -->
+        <div class="absolute bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 flex items-center space-x-2">
+            <?php foreach ($storeBanners as $idx => $b): ?>
+            <button type="button" onclick="goToHeroBanner(<?= $idx ?>)" 
+                    class="hero-dot w-2.5 h-2.5 rounded-full transition-all <?= $idx === 0 ? 'bg-white w-6' : 'bg-white/50 hover:bg-white/80' ?>">
+            </button>
+            <?php endforeach; ?>
+        </div>
         <?php endif; ?>
-    </main>
+    </section>
+    <?php endif; ?>
 
-    <!-- Product Quick View Modal -->
-    <div id="product-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-        <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-xl border border-slate-200">
-            <div class="p-4 border-b border-slate-100 flex items-center justify-between">
-                <span id="modal-category" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"></span>
-                <button onclick="closeProductModal()" class="text-slate-400 hover:text-slate-700 text-lg font-bold px-2 cursor-pointer">&times;</button>
+    <!-- 3. CATEGORY SECTION (THIRD SECTION - AFTER BANNERS; ONLY IF CUSTOM CATEGORIES EXIST) -->
+    <?php if (!empty($hasCategories)): ?>
+    <section class="space-y-3">
+        <div class="flex items-center justify-between">
+            <h3 class="text-sm sm:text-base font-extrabold text-slate-900 flex items-center space-x-2">
+                <i data-lucide="grid" class="w-4 h-4 text-brand-600"></i>
+                <span>ক্যাটাগরি সমূহ</span>
+            </h3>
+            <a href="category" class="text-xs font-bold text-brand-600 hover:text-brand-700 flex items-center space-x-1">
+                <span>সব দেখুন</span>
+                <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+            </a>
+        </div>
+        <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5 sm:gap-3.5">
+            <?php foreach ($categories as $cat): ?>
+                <?php
+                    $catSlug = $cat['slug'] ?? $cat['uuid'];
+                    $catImg = !empty($cat['image']) ? ApiClient::assetUrl($cat['image']) : null;
+                ?>
+                <a href="category?cat=<?= urlencode((string)$catSlug) ?>" 
+                   class="group flex flex-col items-center text-center p-2.5 sm:p-3 rounded-2xl bg-white hover:bg-brand-50/30 border border-slate-200/90 hover:border-brand-500 shadow-2xs hover:shadow-sm transition-all duration-200 cursor-pointer">
+                    <!-- Category Small Image -->
+                    <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden bg-slate-50 mb-2 border border-slate-100 flex items-center justify-center group-hover:scale-105 transition-transform duration-200">
+                        <?php if ($catImg): ?>
+                            <img src="<?= htmlspecialchars($catImg) ?>" alt="<?= htmlspecialchars($cat['name']) ?>" class="w-full h-full object-cover">
+                        <?php else: ?>
+                            <div class="w-full h-full flex items-center justify-center bg-brand-50 text-brand-600">
+                                <i data-lucide="folder" class="w-6 h-6"></i>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                    <!-- Category Name -->
+                    <span class="text-[11px] sm:text-xs font-bold text-slate-800 group-hover:text-brand-600 transition truncate max-w-full block leading-tight" title="<?= htmlspecialchars($cat['name']) ?>">
+                        <?= htmlspecialchars($cat['name']) ?>
+                    </span>
+                </a>
+            <?php endforeach; ?>
+        </div>
+    </section>
+    <?php endif; ?>
+
+    <!-- 4. MAIN CATALOG / PRODUCTS SHOWCASE (ALIGNED WITH ACTIVE TEMPLATE) -->
+    <section id="catalog" class="space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
+            <div>
+                <h2 class="text-lg sm:text-xl font-black text-slate-900 flex items-center space-x-2">
+                    <i data-lucide="package" class="w-5 h-5 text-brand-600"></i>
+                    <span>আমাদের জনপ্রিয় পণ্যসমূহ</span>
+                </h2>
+                <p class="text-xs text-slate-500 mt-0.5">সেরা দামে সেরা মানের পণ্য ঘরে বসেই অর্ডার করুন</p>
             </div>
-            <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
-                <div class="space-y-2">
-                    <img id="modal-main-img" src="" alt="" class="w-full h-64 object-cover rounded-xl border border-slate-200 bg-slate-50">
-                    <div id="modal-thumbs" class="flex flex-wrap gap-1.5"></div>
-                </div>
-                <div class="flex flex-col justify-between space-y-4">
-                    <div class="space-y-2">
-                        <h3 id="modal-title" class="text-lg font-bold text-slate-900"></h3>
-                        <div id="modal-price" class="text-2xl font-extrabold text-indigo-700"></div>
-                        <div id="modal-variants-wrap" class="hidden space-y-1.5 pt-2">
-                            <div class="text-xs font-semibold text-slate-600">Select Option:</div>
-                            <div id="modal-variants" class="flex flex-wrap gap-1.5"></div>
-                        </div>
-                        <p id="modal-desc" class="text-xs text-slate-600 whitespace-pre-line leading-relaxed pt-2 max-h-40 overflow-y-auto"></p>
-                    </div>
-                    <div class="grid grid-cols-2 gap-2 pt-2">
-                        <button id="modal-add-btn" class="border border-indigo-600 text-indigo-700 hover:bg-indigo-50 py-2.5 rounded-lg text-xs font-semibold cursor-pointer">Add to Cart</button>
-                        <button id="modal-buy-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-lg text-xs font-semibold cursor-pointer">Order Now (COD)</button>
-                    </div>
-                </div>
+            <div class="text-xs text-slate-500 font-bold">
+                সর্বমোট <strong><?= count($allProducts) ?></strong> টি পণ্য উপলভ্য
             </div>
         </div>
-    </div>
 
-    <!-- Toast -->
-    <div id="toast" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg"></div>
+        <?php if (empty($allProducts)): ?>
+        <div class="py-16 text-center space-y-3 bg-white rounded-3xl border border-dashed border-slate-200 p-8 shadow-2xs">
+            <div class="w-16 h-16 mx-auto rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center">
+                <i data-lucide="package-open" class="w-8 h-8"></i>
+            </div>
+            <h3 class="text-base font-extrabold text-slate-800">বর্তমানে কোনো পণ্য যুক্ত নেই</h3>
+            <p class="text-xs text-slate-500 max-w-sm mx-auto">স্টোর ওনার এখনও কোনো পণ্য যোগ করেননি। নতুন পণ্য যুক্ত করা হলে এখানে প্রদর্শিত হবে।</p>
+        </div>
+        <?php else: ?>
+        <!-- Dynamic 20-Template Product Grid (Paginated with Infinite Scroll) -->
+        <div id="catalogProductsGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-6">
+            <?php 
+            $initialLimit = 8;
+            $initialProducts = array_slice($allProducts, 0, $initialLimit);
+            foreach ($initialProducts as $prod): 
+            ?>
+                <?= renderUniversalProductCard($prod, $tplNum, $storeCurrency) ?>
+            <?php endforeach; ?>
+        </div>
 
-    <script>
-        const CART_KEY = 'ponnostack_cart_v1';
-        let activeModalProduct = null;
-        let selectedVariantLabel = '';
+        <!-- Animated Skeleton Loader Container (Active during Infinite Scroll fetch) -->
+        <div id="catalogSkeletonContainer" class="hidden grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-6 pt-2">
+            <?= renderProductSkeletonCard(4) ?>
+        </div>
 
-        function getCart() {
-            try { return JSON.parse(localStorage.getItem(CART_KEY) || '[]'); } catch { return []; }
-        }
-        function saveCart(cart) {
-            localStorage.setItem(CART_KEY, JSON.stringify(cart));
-            updateCartBadge();
-        }
-        function updateCartBadge() {
-            const count = getCart().reduce((sum, it) => sum + (it.qty || 1), 0);
-            document.getElementById('cart-badge').textContent = count;
-        }
-        function showToast(msg) {
-            const el = document.getElementById('toast');
-            el.textContent = msg;
-            el.classList.remove('hidden');
-            setTimeout(() => el.classList.add('hidden'), 2200);
-        }
-        function addToCart(product, variantLabel, goCheckout) {
-            const cart = getCart();
-            const key = product.unified_id + '::' + (variantLabel || '');
-            const existing = cart.find(i => (i.unified_id + '::' + (i.variant_label || '')) === key);
-            if (existing) {
-                existing.qty = (existing.qty || 1) + 1;
+        <!-- Infinite Scroll Sentinel Trigger -->
+        <div id="catalogInfiniteTrigger" class="py-4 w-full flex items-center justify-center">
+            <span id="allProductsLoadedBadge" class="<?= count($allProducts) <= $initialLimit ? '' : 'hidden' ?> text-xs font-bold text-slate-400 py-3 flex items-center space-x-1.5">
+                <i data-lucide="check-circle" class="w-4 h-4 text-emerald-500"></i>
+                <span>সকল পণ্য প্রদর্শিত হয়েছে</span>
+            </span>
+        </div>
+        <?php endif; ?>
+    </section>
+
+</main>
+
+<!-- HERO CAROUSEL & INFINITE SCROLL CLIENT SCRIPT -->
+<script>
+    let currentHeroIndex = 0;
+    const totalHeroBanners = <?= count($storeBanners) ?>;
+    let heroAutoTimer = null;
+
+    function updateHeroCarousel() {
+        const track = document.getElementById('heroCarouselTrack');
+        if (!track) return;
+        track.style.transform = `translateX(-${currentHeroIndex * 100}%)`;
+        
+        document.querySelectorAll('.hero-dot').forEach((dot, idx) => {
+            if (idx === currentHeroIndex) {
+                dot.classList.add('bg-white', 'w-6');
+                dot.classList.remove('bg-white/50');
             } else {
-                cart.push({
-                    unified_id: product.unified_id,
-                    name: product.name,
-                    retail_price: product.retail_price,
-                    image: (product.images && product.images[0]) || '',
-                    variant_label: variantLabel || '',
-                    qty: 1
-                });
+                dot.classList.remove('bg-white', 'w-6');
+                dot.classList.add('bg-white/50');
             }
-            saveCart(cart);
-            if (goCheckout) {
-                window.location.href = 'checkout.php';
-            } else {
-                showToast('Added to cart!');
+        });
+    }
+
+    function nextHeroBanner() {
+        if (totalHeroBanners <= 1) return;
+        currentHeroIndex = (currentHeroIndex + 1) % totalHeroBanners;
+        updateHeroCarousel();
+        resetHeroTimer();
+    }
+
+    function prevHeroBanner() {
+        if (totalHeroBanners <= 1) return;
+        currentHeroIndex = (currentHeroIndex - 1 + totalHeroBanners) % totalHeroBanners;
+        updateHeroCarousel();
+        resetHeroTimer();
+    }
+
+    function goToHeroBanner(idx) {
+        currentHeroIndex = idx;
+        updateHeroCarousel();
+        resetHeroTimer();
+    }
+
+    function resetHeroTimer() {
+        if (heroAutoTimer) clearInterval(heroAutoTimer);
+        if (totalHeroBanners > 1) {
+            heroAutoTimer = setInterval(nextHeroBanner, 5000);
+        }
+    }
+
+    // Infinite Scroll Engine for Homepage Main Catalog
+    let infiniteCatalogPage = 2;
+    const infiniteCatalogLimit = 8;
+    const totalCatalogProducts = <?= count($allProducts) ?>;
+    let infiniteCatalogHasMore = true;
+    let infiniteCatalogLoading = false;
+
+    function checkCatalogScrollTrigger() {
+        if (!infiniteCatalogHasMore || infiniteCatalogLoading) return;
+        const triggerEl = document.getElementById('catalogInfiniteTrigger');
+        if (!triggerEl) return;
+        const rect = triggerEl.getBoundingClientRect();
+        if (rect.top <= (window.innerHeight || document.documentElement.clientHeight) + 450) {
+            loadMoreCatalogProducts();
+        }
+    }
+
+    function loadMoreCatalogProducts() {
+        if (!infiniteCatalogHasMore || infiniteCatalogLoading) return;
+        infiniteCatalogLoading = true;
+        $('#catalogSkeletonContainer').removeClass('hidden');
+
+        $.ajax({
+            url: 'ajax_products.php',
+            type: 'GET',
+            data: {
+                page: infiniteCatalogPage,
+                limit: infiniteCatalogLimit,
+                tpl: <?= $tplNum ?>,
+                card_type: 'universal'
+            },
+            dataType: 'json',
+            success: function(res) {
+                setTimeout(function() {
+                    $('#catalogSkeletonContainer').addClass('hidden');
+                    if (res && res.success && res.html) {
+                        // Extract strictly valid HTML element nodes (nodeType 1), discarding any TextNodes
+                        const parsedNodes = $.parseHTML(res.html.trim());
+                        const elementCards = $(parsedNodes).filter(function() {
+                            return this.nodeType === 1;
+                        }).get();
+
+                        if (elementCards && elementCards.length > 0) {
+                            $('#catalogProductsGrid').append(elementCards);
+                            if (window.lucide) lucide.createIcons();
+
+                            // Safe GSAP animation on element nodes only
+                            if (window.gsap) {
+                                try {
+                                    gsap.fromTo(elementCards, 
+                                        { opacity: 0, y: 16 }, 
+                                        { opacity: 1, y: 0, duration: 0.3, stagger: 0.03, clearProps: 'all', ease: 'power2.out' }
+                                    );
+                                } catch (e) {
+                                    $(elementCards).css({ opacity: 1, transform: 'none' });
+                                }
+                            } else {
+                                $(elementCards).css({ opacity: 1, transform: 'none' });
+                            }
+                        }
+
+                        infiniteCatalogPage++;
+                        infiniteCatalogHasMore = !!res.has_more;
+
+                        if (!infiniteCatalogHasMore) {
+                            $('#allProductsLoadedBadge').removeClass('hidden');
+                        }
+                    } else {
+                        infiniteCatalogHasMore = false;
+                        $('#allProductsLoadedBadge').removeClass('hidden');
+                    }
+                    infiniteCatalogLoading = false;
+
+                    // Re-check trigger in case user is still near bottom
+                    setTimeout(checkCatalogScrollTrigger, 120);
+                }, 300);
+            },
+            error: function() {
+                $('#catalogSkeletonContainer').addClass('hidden');
+                infiniteCatalogLoading = false;
+            }
+        });
+    }
+
+    $(document).ready(function() {
+        resetHeroTimer();
+        if (window.lucide) lucide.createIcons();
+
+        // 1. IntersectionObserver for modern browsers
+        if ('IntersectionObserver' in window) {
+            const triggerEl = document.getElementById('catalogInfiniteTrigger');
+            if (triggerEl) {
+                const observer = new IntersectionObserver(function(entries) {
+                    if (entries[0].isIntersecting) {
+                        checkCatalogScrollTrigger();
+                    }
+                }, { rootMargin: '400px' });
+                observer.observe(triggerEl);
             }
         }
 
-        function openProductModal(p) {
-            activeModalProduct = p;
-            selectedVariantLabel = '';
-            document.getElementById('modal-category').textContent = p.category;
-            document.getElementById('modal-title').textContent = p.name;
-            document.getElementById('modal-price').textContent = '৳' + Math.round(p.retail_price).toLocaleString();
-            document.getElementById('modal-desc').textContent = p.description || 'Cash on Delivery available across Bangladesh.';
+        // 2. Active Window Scroll & Resize listener for reliable triggering
+        let scrollThrottle = null;
+        $(window).on('scroll resize', function() {
+            if (scrollThrottle) return;
+            scrollThrottle = setTimeout(function() {
+                scrollThrottle = null;
+                checkCatalogScrollTrigger();
+            }, 60);
+        });
 
-            const mainImg = document.getElementById('modal-main-img');
-            mainImg.src = (p.images && p.images[0]) || '';
-            const thumbs = document.getElementById('modal-thumbs');
-            thumbs.innerHTML = (p.images || []).slice(0, 8).map(img => `
-                <img src="${img}" onclick="document.getElementById('modal-main-img').src='${img}'"
-                     class="w-12 h-12 object-cover rounded-lg border border-slate-200 cursor-pointer hover:border-indigo-500">
-            `).join('');
+        // Initial check in case screen height requires immediate second page
+        setTimeout(checkCatalogScrollTrigger, 400);
+    });
+</script>
 
-            const vWrap = document.getElementById('modal-variants-wrap');
-            const vBox = document.getElementById('modal-variants');
-            const designVars = (p.variants || []).filter(v => v.label);
-            if (designVars.length > 1) {
-                vWrap.classList.remove('hidden');
-                selectedVariantLabel = designVars[0].label;
-                vBox.innerHTML = designVars.map((v, idx) => `
-                    <button type="button" onclick="pickVariant(this, '${v.label.replace(/'/g, "\\'")}', '${(v.image || '').replace(/'/g, "\\'")}')"
-                            class="variant-pill px-2.5 py-1 rounded-lg text-xs border cursor-pointer ${idx === 0 ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-700 border-slate-300'}">
-                        ${v.label}
-                    </button>
-                `).join('');
-            } else {
-                vWrap.classList.add('hidden');
-            }
-
-            document.getElementById('modal-add-btn').onclick = () => addToCart(activeModalProduct, selectedVariantLabel, false);
-            document.getElementById('modal-buy-btn').onclick = () => addToCart(activeModalProduct, selectedVariantLabel, true);
-            document.getElementById('product-modal').classList.remove('hidden');
-        }
-
-        function pickVariant(btn, label, img) {
-            selectedVariantLabel = label;
-            if (img) document.getElementById('modal-main-img').src = img;
-            document.querySelectorAll('.variant-pill').forEach(b => {
-                b.className = 'variant-pill px-2.5 py-1 rounded-lg text-xs border cursor-pointer bg-slate-50 text-slate-700 border-slate-300';
-            });
-            btn.className = 'variant-pill px-2.5 py-1 rounded-lg text-xs border cursor-pointer bg-indigo-600 text-white border-indigo-600';
-        }
-
-        function closeProductModal() {
-            document.getElementById('product-modal').classList.add('hidden');
-        }
-
-        updateCartBadge();
-    </script>
-</body>
-</html>
+<?php
+require_once __DIR__ . '/views/footer.php';
+?>
