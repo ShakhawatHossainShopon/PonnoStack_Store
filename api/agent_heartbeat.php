@@ -50,7 +50,35 @@ try {
         ':agent' => $agentJson,
     ]);
 
-    echo json_encode(['ok' => true, 'timestamp' => gmdate('c')]);
+    // Ensure command queue table exists & return any pending remote commands (e.g. START_SCAN / STOP_SCAN)
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS vps_commands (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            command VARCHAR(32) NOT NULL,
+            payload_json TEXT NULL,
+            status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            executed_at DATETIME NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+    $pending = $pdo->query("
+        SELECT id, command, payload_json
+        FROM vps_commands
+        WHERE status = 'PENDING'
+        ORDER BY id ASC
+        LIMIT 5
+    ")->fetchAll();
+    if ($pending) {
+        $ids = array_map(static fn($r) => (int)$r['id'], $pending);
+        $in = implode(',', $ids);
+        $pdo->exec("UPDATE vps_commands SET status = 'SENT', executed_at = NOW() WHERE id IN ({$in})");
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'timestamp' => gmdate('c'),
+        'pending_commands' => $pending,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 } catch (\Throwable $e) {
     http_response_code(500);
     echo json_encode(['ok' => false, 'error' => $e->getMessage()]);
