@@ -52,11 +52,38 @@ if ($method === 'POST') {
     exit;
 }
 
-$coreRes = psHttpJson('GET', CORE_VPS_BASE_URL . '/api/core/snapshot', null, 4);
-$agentRes = psHttpJson('GET', AGENT_BASE_URL . '/status', null, 4);
+$coreRes = psHttpJson('GET', CORE_VPS_BASE_URL . '/api/core/snapshot', null, 3);
+$agentRes = psHttpJson('GET', AGENT_BASE_URL . '/status', null, 3);
 
 $coreData = ($coreRes['ok'] && is_array($coreRes['data']['data'] ?? null)) ? $coreRes['data']['data'] : null;
 $agentData = ($agentRes['ok'] && is_array($agentRes['data'] ?? null)) ? $agentRes['data'] : null;
+$telemetrySource = ($coreData !== null || $agentData !== null) ? 'direct' : 'heartbeat';
+$heartbeatAgeSec = null;
+
+// Fallback to latest pushed heartbeat from MySQL when running on shared hosting (no direct access to 127.0.0.1)
+if ($coreData === null || $agentData === null) {
+    try {
+        $hbRow = $pdo->query("
+            SELECT core_data_json, agent_data_json, TIMESTAMPDIFF(SECOND, updated_at, NOW()) AS age_sec
+            FROM vps_heartbeat WHERE id = 1 LIMIT 1
+        ")->fetch();
+        if (is_array($hbRow)) {
+            $heartbeatAgeSec = (int)($hbRow['age_sec'] ?? 99999);
+            if ($heartbeatAgeSec <= 120) {
+                if ($coreData === null && !empty($hbRow['core_data_json'])) {
+                    $dec = json_decode((string)$hbRow['core_data_json'], true);
+                    if (is_array($dec)) $coreData = $dec;
+                }
+                if ($agentData === null && !empty($hbRow['agent_data_json'])) {
+                    $dec = json_decode((string)$hbRow['agent_data_json'], true);
+                    if (is_array($dec)) $agentData = $dec;
+                }
+            }
+        }
+    } catch (\Throwable $e) {
+        // Table not created yet — keep offline cleanly
+    }
+}
 
 $latestMysqlRun = $pdo->query('SELECT * FROM scan_runs ORDER BY id DESC LIMIT 1')->fetch() ?: null;
 
@@ -85,6 +112,8 @@ if (is_array($coreData['services']['services'] ?? null)) {
 echo json_encode([
     'ok' => true,
     'timestamp' => gmdate('c'),
+    'telemetry_source' => $telemetrySource,
+    'heartbeat_age_sec' => $heartbeatAgeSec,
     'endpoints' => [
         'agent_base_url' => AGENT_BASE_URL,
         'core_vps_base_url' => CORE_VPS_BASE_URL,
