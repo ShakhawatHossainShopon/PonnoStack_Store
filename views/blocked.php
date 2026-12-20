@@ -149,7 +149,7 @@ $currentConfig = $statusConfig[$status] ?? $statusConfig['expired'];
             </a>
 
             <div class="text-[11px] text-slate-400">
-                &copy; <?= date('Y') ?> <?= htmlspecialchars($storeName) ?> &bull; Powered by Ponnostack Headless SaaS
+                &copy; <?= date('Y') ?> <?= htmlspecialchars($storeName) ?> &bull; Zellomarket Bangladesh
             </div>
         </div>
 

@@ -265,10 +265,10 @@ class LocalStoreEngine
         if (!$row) {
             return [
                 'uuid' => 'ponnostack-local-store',
-                'name' => 'PonnoStack Shop',
-                'slug' => 'ponnostack-shop',
+                'name' => 'Zellomarket',
+                'slug' => 'zellomarket',
                 'currency' => 'BDT',
-                'owner_name' => 'PonnoStack Admin',
+                'owner_name' => 'Zellomarket Admin',
                 'owner_email' => 'admin@ponnostack.shop',
                 'owner_phone' => '01700000000',
                 'address' => 'ঢাকা, বাংলাদেশ',

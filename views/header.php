@@ -1,43 +1,55 @@
 <?php
-// Core SEO Resolution Engine for Client Storefront
-$currentProtocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://';
-$currentHost = $_SERVER['HTTP_HOST'] ?? 'localhost';
+// Core SEO Resolution Engine for Zellomarket
+$isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https')
+    || ((int)($_SERVER['SERVER_PORT'] ?? 0) === 443);
+$currentProtocol = $isHttps ? 'https://' : 'http://';
+$currentHost = $_SERVER['HTTP_HOST'] ?? 'zellomarket.ponnostack.shop';
 $currentUri = $_SERVER['REQUEST_URI'] ?? '';
 $currentScript = basename($_SERVER['SCRIPT_NAME'] ?? 'index.php');
 $storeBaseDir = rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\');
 $storeBaseUrl = $currentProtocol . $currentHost . $storeBaseDir;
 $currentFullUrl = $currentProtocol . $currentHost . $currentUri;
+$seoBrandName = !empty($storeName) ? $storeName : 'Zellomarket';
 
-// 1. Title Resolution
-$resolvedSeoTitle = !empty($seoTitle) ? $seoTitle : ($pageTitle ?? ($storeName . ' | অফিসিয়াল অনলাইন শপ'));
+// 1. Title Resolution (Brand-first for Google search on "Zellomarket")
+if (!empty($seoTitle)) {
+    $resolvedSeoTitle = $seoTitle;
+} elseif (!empty($pageTitle)) {
+    $resolvedSeoTitle = $pageTitle;
+} else {
+    $resolvedSeoTitle = $seoBrandName . ' | Zello Market Bangladesh — অফিসিয়াল অনলাইন শপ';
+}
 
 // 2. Description Resolution
 if (!empty($seoDescription)) {
     $resolvedSeoDesc = $seoDescription;
 } elseif (isset($product) && is_array($product)) {
     $rawPDesc = trim(strip_tags((string)($product['description'] ?? '')));
-    $resolvedSeoDesc = !empty($rawPDesc) 
-        ? (mb_substr($rawPDesc, 0, 155, 'UTF-8') . (mb_strlen($rawPDesc, 'UTF-8') > 155 ? '...' : '')) 
-        : ($product['name'] . ' কিনুন ' . $storeName . ' থেকে সেরা মূল্যে। ক্যাশ অন ডেলিভারি ও দ্রুততম হোম ডেলিভারি।');
+    $resolvedSeoDesc = !empty($rawPDesc)
+        ? (mb_substr($rawPDesc, 0, 155, 'UTF-8') . (mb_strlen($rawPDesc, 'UTF-8') > 155 ? '...' : ''))
+        : ($product['name'] . ' কিনুন ' . $seoBrandName . ' (Zello Market) থেকে সেরা মূল্যে। সারা বাংলাদেশে ক্যাশ অন ডেলিভারি ও দ্রুততম হোম ডেলিভারি।');
 } elseif (isset($activeCat) && is_array($activeCat)) {
-    $resolvedSeoDesc = $activeCat['name'] . ' ক্যাটাগরির সেরা পণ্যসমূহ কিনুন ' . $storeName . ' থেকে। বিকাশ ও ক্যাশ অন ডেলিভারি রেডি।';
+    $resolvedSeoDesc = $activeCat['name'] . ' ক্যাটাগরির সেরা ও অরিজিনাল পণ্যসমূহ কিনুন ' . $seoBrandName . ' থেকে। সারা বাংলাদেশে ক্যাশ অন ডেলিভারি।';
 } elseif ($currentScript === 'discount.php') {
-    $resolvedSeoDesc = $storeName . '-এর আকর্ষণীয় ডিসকাউন্ট ও বিশেষ অফারসমূহ। সেরা মূল্যে পছন্দের পণ্য কিনুন ঘরে বসেই।';
+    $resolvedSeoDesc = $seoBrandName . '-এর আকর্ষণীয় ডিসকাউন্ট ও বিশেষ অফারসমূহ। সেরা মূল্যে পছন্দের পণ্য অর্ডার করুন ঘরে বসেই।';
 } elseif ($currentScript === 'about.php') {
-    $resolvedSeoDesc = $storeName . ' সম্পর্কে জানুন। ১০০% অথেনটিক পণ্য ও গ্রাহক সন্তুষ্টি আমাদের মূল অঙ্গীকার। ঠিকানা: ' . ($storeAddress ?: 'বাংলাদেশ');
+    $resolvedSeoDesc = $seoBrandName . ' (Zello Market) সম্পর্কে জানুন। ১০০% অথেনটিক পণ্য ও গ্রাহক সন্তুষ্টি আমাদের মূল অঙ্গীকার। ঠিকানা: ' . ($storeAddress ?: 'বাংলাদেশ');
 } elseif ($currentScript === 'contact.php') {
-    $resolvedSeoDesc = $storeName . '-এর সাথে যোগাযোগ করুন। ফোন: ' . ($ownerPhone ?: 'হটলাইন') . ', ইমেইল: ' . $ownerEmail;
+    $resolvedSeoDesc = $seoBrandName . '-এর সাথে যোগাযোগ করুন। ফোন: ' . ($ownerPhone ?: 'হটলাইন') . ', ইমেইল: ' . $ownerEmail;
+} elseif ($currentScript === 'search.php') {
+    $resolvedSeoDesc = $seoBrandName . '-এ আপনার পছন্দের পণ্য খুঁজুন। দ্রুত সার্চ ও সারা বাংলাদেশে ক্যাশ অন ডেলিভারি।';
 } elseif ($currentScript === 'checkout.php') {
-    $resolvedSeoDesc = 'আপনার পছন্দের পণ্যগুলোর নিরাপদ চেকআউট ও অর্ডার সম্পন্ন করুন ' . $storeName . '-এ।';
+    $resolvedSeoDesc = 'আপনার পছন্দের পণ্যগুলোর নিরাপদ চেকআউট ও অর্ডার সম্পন্ন করুন ' . $seoBrandName . '-এ।';
 } else {
-    $resolvedSeoDesc = 'স্বাগতম ' . $storeName . '-এ! সেরা মানের পোশাক, ফ্যাশন ও প্রয়োজনীয় পণ্য কিনুন সাশ্রয়ী মূল্যে। ক্যাশ অন ডেলিভারি ও ফাস্ট হোম ডেলিভারি।';
+    $resolvedSeoDesc = 'Zellomarket (জেলোমার্কেট) — বাংলাদেশের বিশ্বস্ত অনলাইন শপ। পাঞ্জাবি, শাড়ি, বোরকা, থ্রি-পিস, টি-শার্ট, হুডি ও ফ্যাশন পণ্য কিনুন সেরা দামে। সারা বাংলাদেশে ক্যাশ অন ডেলিভারি।';
 }
 
 // 3. Keywords Resolution
 if (!empty($seoKeywords)) {
     $resolvedSeoKeywords = $seoKeywords;
 } else {
-    $resolvedSeoKeywords = $storeName . ', অনলাইন শপিং, কেনাকাটা, ই-কমার্স শপ, buy online bangladesh, cash on delivery';
+    $resolvedSeoKeywords = 'Zellomarket, Zello Market, Zellomarket BD, Zellomarket Bangladesh, জেলোমার্কেট, zellomarket.ponnostack.shop, অনলাইন শপিং বাংলাদেশ, online shopping bangladesh, fashion shop bd, cash on delivery';
     if (isset($product['name'])) $resolvedSeoKeywords .= ', ' . $product['name'];
     if (isset($activeCat['name'])) $resolvedSeoKeywords .= ', ' . $activeCat['name'];
 }
@@ -56,15 +68,14 @@ if (!empty($seoImage)) {
 }
 
 // 5. Robots Tag
-$resolvedSeoRobots = !empty($seoRobots) 
-    ? $seoRobots 
-    : ($currentScript === 'checkout.php' ? 'noindex, follow' : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1');
+$resolvedSeoRobots = !empty($seoRobots)
+    ? $seoRobots
+    : (in_array($currentScript, ['checkout.php', 'search.php'], true) ? 'noindex, follow' : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1');
 
 // 6. Canonical URL
 if (!empty($seoCanonical)) {
     $resolvedSeoCanonical = $seoCanonical;
 } else {
-    // Build clean canonical URL without internal tracking/debug query params (e.g. ?store=)
     $cleanPath = explode('?', $currentUri)[0];
     $cleanQuery = [];
     if (!empty($_GET['page'])) $cleanQuery['page'] = (int)$_GET['page'];
@@ -84,8 +95,9 @@ $resolvedSeoType = !empty($seoType) ? $seoType : (isset($product) ? 'product' : 
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="theme-color" content="#0f172a">
     
-    <!-- PRIMARY E-COMMERCE SEO TITLE & META -->
+    <!-- PRIMARY E-COMMERCE SEO TITLE & META (ZELLOMARKET) -->
     <title><?= htmlspecialchars($resolvedSeoTitle) ?></title>
     <meta name="title" content="<?= htmlspecialchars($resolvedSeoTitle) ?>">
     <meta name="description" content="<?= htmlspecialchars($resolvedSeoDesc) ?>">
@@ -93,20 +105,24 @@ $resolvedSeoType = !empty($seoType) ? $seoType : (isset($product) ? 'product' : 
     <meta name="robots" content="<?= htmlspecialchars($resolvedSeoRobots) ?>">
     <meta name="googlebot" content="<?= htmlspecialchars($resolvedSeoRobots) ?>">
     <link rel="canonical" href="<?= htmlspecialchars($resolvedSeoCanonical) ?>">
+    <link rel="alternate" hreflang="bn-BD" href="<?= htmlspecialchars($resolvedSeoCanonical) ?>">
+    <link rel="alternate" hreflang="en-BD" href="<?= htmlspecialchars($resolvedSeoCanonical) ?>">
+    <link rel="alternate" hreflang="x-default" href="<?= htmlspecialchars($resolvedSeoCanonical) ?>">
     
     <!-- AUTHOR & LOCALIZATION -->
-    <meta name="author" content="<?= htmlspecialchars($storeName) ?>">
-    <meta name="publisher" content="<?= htmlspecialchars($storeName) ?>">
-    <meta name="application-name" content="<?= htmlspecialchars($storeName) ?>">
-    <meta name="apple-mobile-web-app-title" content="<?= htmlspecialchars($storeName) ?>">
+    <meta name="author" content="<?= htmlspecialchars($seoBrandName) ?>">
+    <meta name="publisher" content="<?= htmlspecialchars($seoBrandName) ?>">
+    <meta name="application-name" content="<?= htmlspecialchars($seoBrandName) ?>">
+    <meta name="apple-mobile-web-app-title" content="<?= htmlspecialchars($seoBrandName) ?>">
     <meta name="geo.region" content="BD">
+    <meta name="geo.placename" content="Bangladesh">
     <meta name="language" content="Bengali, English">
     
     <!-- OPEN GRAPH (FACEBOOK, LINKEDIN, WHATSAPP, TELEGRAM) -->
     <meta property="og:type" content="<?= htmlspecialchars($resolvedSeoType) ?>">
     <meta property="og:locale" content="bn_BD">
     <meta property="og:locale:alternate" content="en_US">
-    <meta property="og:site_name" content="<?= htmlspecialchars($storeName) ?>">
+    <meta property="og:site_name" content="<?= htmlspecialchars($seoBrandName) ?>">
     <meta property="og:title" content="<?= htmlspecialchars($resolvedSeoTitle) ?>">
     <meta property="og:description" content="<?= htmlspecialchars($resolvedSeoDesc) ?>">
     <meta property="og:url" content="<?= htmlspecialchars($resolvedSeoCanonical) ?>">
@@ -125,7 +141,7 @@ $resolvedSeoType = !empty($seoType) ? $seoType : (isset($product) ? 'product' : 
         <meta name="twitter:image:alt" content="<?= htmlspecialchars($resolvedSeoTitle) ?>">
     <?php endif; ?>
 
-    <!-- SCHEMA.ORG JSON-LD STRUCTURED DATA -->
+    <!-- SCHEMA.ORG JSON-LD STRUCTURED DATA (ZELLOMARKET) -->
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -134,25 +150,28 @@ $resolvedSeoType = !empty($seoType) ? $seoType : (isset($product) ? 'product' : 
           "@type": "WebSite",
           "@id": "<?= htmlspecialchars($storeBaseUrl) ?>/#website",
           "url": "<?= htmlspecialchars($storeBaseUrl) ?>/",
-          "name": "<?= addslashes($storeName) ?>",
-          "alternateName": "<?= addslashes($storeSlug) ?>",
-          "inLanguage": "bn-BD",
+          "name": "<?= addslashes($seoBrandName) ?>",
+          "alternateName": ["Zellomarket", "Zello Market", "Zellomarket BD", "Zellomarket Bangladesh", "জেলোমার্কেট"],
+          "inLanguage": ["bn-BD", "en-BD"],
           "potentialAction": {
             "@type": "SearchAction",
-            "target": "<?= htmlspecialchars($storeBaseUrl) ?>/?q={search_term_string}",
+            "target": "<?= htmlspecialchars($storeBaseUrl) ?>/search?q={search_term_string}",
             "query-input": "required name=search_term_string"
           }
         },
         {
           "@type": "OnlineStore",
           "@id": "<?= htmlspecialchars($storeBaseUrl) ?>/#store",
-          "name": "<?= addslashes($storeName) ?>",
+          "name": "<?= addslashes($seoBrandName) ?>",
+          "alternateName": ["Zello Market", "Zellomarket BD", "জেলোমার্কেট"],
+          "description": "<?= addslashes($resolvedSeoDesc) ?>",
           "url": "<?= htmlspecialchars($storeBaseUrl) ?>/",
           <?php if (!empty($logoUrl)): ?>
           "logo": {
             "@type": "ImageObject",
             "url": "<?= htmlspecialchars($logoUrl) ?>"
           },
+          "image": "<?= htmlspecialchars($logoUrl) ?>",
           <?php endif; ?>
           <?php if (!empty($ownerPhone)): ?>
           "telephone": "<?= addslashes($ownerPhone) ?>",
