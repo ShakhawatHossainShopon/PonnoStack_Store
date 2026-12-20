@@ -226,7 +226,4 @@ class LocalDb
     }
 }
 
-// Convenience singleton handle for legacy sync_catalog.php / sync_categories.php endpoints
-if (!isset($pdo)) {
-    $pdo = LocalDb::connect();
-}
+// Note: Legacy sync_catalog.php / sync_categories.php initialize $pdo explicitly via LocalDb::connect().
