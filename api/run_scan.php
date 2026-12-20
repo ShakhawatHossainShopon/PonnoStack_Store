@@ -145,8 +145,8 @@ if (!$agentRes['ok'] || !is_array($agentRes['data'])) {
                     FROM vps_commands
                     WHERE command = 'START_SCAN'
                       AND (
-                        (status = 'PENDING' AND TIMESTAMPDIFF(SECOND, created_at, NOW()) <= 90)
-                        OR (status = 'SENT' AND TIMESTAMPDIFF(SECOND, executed_at, NOW()) <= 40)
+                        (status = 'PENDING' AND TIMESTAMPDIFF(SECOND, created_at, NOW()) <= 60)
+                        OR (status = 'SENT' AND TIMESTAMPDIFF(SECOND, executed_at, NOW()) <= 15)
                       )
                     ORDER BY id DESC LIMIT 1
                 ")->fetch();

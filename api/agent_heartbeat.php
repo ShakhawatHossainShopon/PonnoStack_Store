@@ -61,6 +61,13 @@ try {
             executed_at DATETIME NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
+    // When a START_SCAN command finishes (or cancels), clear stale SENT rows so UI doesn't stay stuck at 6%
+    $scanStage = strtoupper((string)($body['agent_data']['scan']['stage'] ?? ''));
+    $scanRunning = !empty($body['agent_data']['scan']['running']);
+    if ($scanRunning || in_array($scanStage, ['COMPLETED', 'FAILED', 'CANCELLED'], true)) {
+        $pdo->exec("UPDATE vps_commands SET status = 'DONE' WHERE status = 'SENT' AND command = 'START_SCAN'");
+    }
+
     $pending = $pdo->query("
         SELECT id, command, payload_json
         FROM vps_commands
