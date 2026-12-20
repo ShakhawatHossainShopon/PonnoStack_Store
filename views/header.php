@@ -606,11 +606,6 @@ $resolvedSeoType = !empty($seoType) ? $seoType : (isset($product) ? 'product' : 
                 <span class="text-[10px] sm:text-[11px] font-bold text-brand-400 bg-slate-800 px-1.5 sm:px-2 py-0.5 rounded">
                     <?= htmlspecialchars($storeCurrency) ?>
                 </span>
-                <span class="text-slate-700 mx-0.5 sm:mx-1">|</span>
-                <a href="admin/" class="inline-flex items-center space-x-1 text-[10px] sm:text-[11px] text-slate-300 hover:text-white transition px-1.5 sm:px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700" title="স্টোর অ্যাডমিন ড্যাশবোর্ড">
-                    <i data-lucide="shield" class="w-3 h-3 text-brand-400"></i>
-                    <span>অ্যাডমিন</span>
-                </a>
             </div>
         </div>
     </div>
@@ -829,11 +824,6 @@ $isDarkHeader = in_array($tplNum, [3, 9, 12, 15, 17, 20], true);
                             </div>
                             <span class="cartMobileCountBadge px-2 py-0.5 rounded-full text-[10px] font-black bg-brand-100 text-brand-700">০ টি</span>
                         </button>
-                        
-                        <a href="<?= $clientBasePath ?>/admin/" onclick="closeMobileNav()" class="flex items-center space-x-3 px-3 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 transition">
-                            <i data-lucide="shield" class="w-4 h-4 text-slate-500"></i>
-                            <span>স্টোর অ্যাডমিন</span>
-                        </a>
                     </div>
                 </div>
 
