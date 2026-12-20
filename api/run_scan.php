@@ -136,11 +136,41 @@ $latestRun = $pdo->query('SELECT * FROM scan_runs ORDER BY id DESC LIMIT 1')->fe
 if (!$agentRes['ok'] || !is_array($agentRes['data'])) {
     $hbAgent = _loadFreshHeartbeatAgent($pdo);
     if ($hbAgent !== null) {
+        $scanState = is_array($hbAgent['scan'] ?? null) ? $hbAgent['scan'] : ['running' => false, 'ok' => true, 'error' => ''];
+        // Prevent premature "Completed!" flash while a queued START_SCAN is waiting for the next laptop heartbeat
+        if (empty($scanState['running'])) {
+            try {
+                $queuedCmd = $pdo->query("
+                    SELECT id, payload_json, status, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS age_sec
+                    FROM vps_commands
+                    WHERE command = 'START_SCAN'
+                      AND (
+                        (status = 'PENDING' AND TIMESTAMPDIFF(SECOND, created_at, NOW()) <= 90)
+                        OR (status = 'SENT' AND TIMESTAMPDIFF(SECOND, executed_at, NOW()) <= 40)
+                      )
+                    ORDER BY id DESC LIMIT 1
+                ")->fetch();
+                if (is_array($queuedCmd)) {
+                    $pObj = json_decode((string)($queuedCmd['payload_json'] ?? '{}'), true);
+                    $scope = is_array($pObj) ? (string)($pObj['supplier'] ?? 'all') : 'all';
+                    $scanState = [
+                        'running' => true,
+                        'scope' => $scope,
+                        'progress_pct' => 6,
+                        'stage' => 'QUEUED',
+                        'stage_label' => 'ল্যাপটপ এজেন্টে স্ক্যান শুরু হচ্ছে (' . (int)($queuedCmd['age_sec'] ?? 0) . 's)...',
+                        'steps' => [],
+                    ];
+                }
+            } catch (\Throwable $e) {
+                // Ignore if vps_commands table not created yet
+            }
+        }
         echo json_encode([
             'ok' => true,
             'agent_online' => true,
             'telemetry_source' => 'heartbeat',
-            'status' => $hbAgent['scan'] ?? ['running' => false, 'ok' => true, 'error' => ''],
+            'status' => $scanState,
             'latest_run' => $latestRun,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
